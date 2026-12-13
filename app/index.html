@@ -2117,9 +2117,11 @@ async function loadFromDatabase() {
     createdBy: e.created_by || null,
   }));
 
+  // البريد جزء من بيانات المستخدم: بدونه تفتح نافذة التعديل بخانة بريد فارغة،
+  // فيُحفظ البريد فارغاً ويُقفل دخول صاحبه
   DB.users = (staff.data || []).map(s => ({
     id: s.id, name: s.name, user: s.username, role: s.role,
-    perms: s.perms || {}, avatar: s.avatar_path || '',
+    email: s.email || '', perms: s.perms || {}, avatar: s.avatar_path || '',
   }));
   DB.clients = (clients.data || []).map(c => ({
     id: c.id, name: c.name, idNum: c.id_num || '', phone: c.phone || '', email: c.email || '',
@@ -5718,6 +5720,12 @@ async function saveUser() {
     // بريد الدخول مخزَّن في جدول المستخدمين وفي نظام المصادقة معاً.
     // تغييره هنا وحده يجعل الموقع يحاول الدخول ببريد لا وجود له، فيتعطّل الحساب
     const before = DB.users.find(x => x.id === id) || {};
+    // إفراغ البريد يجعل الموقع يحسب للحساب بريد دخول اصطناعياً لا وجود له،
+    // فيُقفل صاحبه خارج الموقع ويظنّ أن المشكلة في كلمة المرور
+    if (before.email && !email) {
+      alert('لا يمكن إفراغ بريد «' + name + '».\n\n'
+        + 'هو بريد دخوله إلى الموقع، وإفراغه يمنعه من الدخول.'); return;
+    }
     const emailChanged = (before.email || '') !== (email || '');
     if (emailChanged && !confirm(
         `تنبيه: تغيير البريد هنا لا يغيّره في نظام المصادقة.\n\n`

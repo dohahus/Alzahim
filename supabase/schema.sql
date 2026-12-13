@@ -645,6 +645,7 @@ declare
   v_pending pending_accounts;
   v_staff   staff;
   v_client  clients;
+  v_mail    text;
   v_n       int;
 begin
   select * into v_pending from pending_accounts
@@ -656,25 +657,35 @@ begin
     return;
   end if;
 
-  select count(*) into v_n from staff where lower(username) = v_id or lower(email) = v_id;
+  -- حساب المكتب: اسم المستخدم، أو بريد الجدول، أو بريد حساب المصادقة
+  select count(*) into v_n from staff s left join auth.users u on u.id = s.id
+   where lower(s.username) = v_id or lower(s.email) = v_id or lower(u.email) = v_id;
   if v_n > 1 then
     raise exception 'المعرّف «%» يطابق أكثر من حساب — راجع مدير المكتب', p_identifier;
   end if;
-  select * into v_staff from staff where lower(username) = v_id or lower(email) = v_id;
+  select s.* into v_staff from staff s left join auth.users u on u.id = s.id
+   where lower(s.username) = v_id or lower(s.email) = v_id or lower(u.email) = v_id;
   if v_staff.id is not null then
-    return query select auth_email_for(v_staff.username, v_staff.email), 'staff'::text, true;
+    select u.email::text into v_mail from auth.users u where u.id = v_staff.id;
+    return query select coalesce(v_mail, auth_email_for(v_staff.username, v_staff.email)),
+                        'staff'::text, true;
     return;
   end if;
 
-  select count(*) into v_n from clients
-   where lower(username) = v_id or lower(email) = v_id or lower(id_num) = v_id;
+  -- الموكل: اسم المستخدم، أو رقم الهوية، أو بريد الجدول، أو بريد حساب المصادقة
+  select count(*) into v_n from clients c left join auth.users u on u.id = c.auth_user_id
+   where lower(c.username) = v_id or lower(c.email) = v_id
+      or lower(c.id_num) = v_id or lower(u.email) = v_id;
   if v_n > 1 then
     raise exception 'المعرّف «%» يطابق أكثر من حساب — راجع مدير المكتب', p_identifier;
   end if;
-  select * into v_client from clients
-   where lower(username) = v_id or lower(email) = v_id or lower(id_num) = v_id;
+  select c.* into v_client from clients c left join auth.users u on u.id = c.auth_user_id
+   where lower(c.username) = v_id or lower(c.email) = v_id
+      or lower(c.id_num) = v_id or lower(u.email) = v_id;
   if v_client.id is not null then
-    return query select auth_email_for(v_client.username, v_client.email), 'client'::text, true;
+    select u.email::text into v_mail from auth.users u where u.id = v_client.auth_user_id;
+    return query select coalesce(v_mail, auth_email_for(v_client.username, v_client.email)),
+                        'client'::text, true;
     return;
   end if;
 
