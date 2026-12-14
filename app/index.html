@@ -2587,6 +2587,69 @@ async function refreshPushCard() {
 }
 
 // ═══════════════════════════════════
+//  ربط التقويم
+//  رابط اشتراك واحد لكل مستخدم: يضيفه في تقويمه مرة، فتنزل جلساته ومهامّه
+//  وتتحدّث وحدها. برامج التقويم لا تسجّل دخولاً، فالتصريح برمز في الرابط.
+// ═══════════════════════════════════
+const CAL_FEED = SUPABASE_URL + '/functions/v1/calendar?t=';
+let calLink = '';
+
+async function refreshCalendarCard() {
+  const box = document.getElementById('cal-state');
+  if (!box) return;
+  const { data, error } = await sb.rpc('my_calendar_token');
+  if (error) {
+    box.innerHTML = '<span class="color-gray text-sm">'
+      + (isSchemaError(error)
+          ? 'قاعدة البيانات لم تُحدَّث بعد لهذه الميزة — نفّذ ملف migration-calendar.sql'
+          : escHtml(error.message || 'تعذّر إصدار الرابط'))
+      + '</span>';
+    return;
+  }
+  calLink = CAL_FEED + data;
+  box.innerHTML = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <a class="btn btn-primary btn-sm" href="${calLink.replace(/^https:/, 'webcal:')}">إضافة إلى التقويم</a>
+      <button class="btn btn-secondary btn-sm" onclick="copyCalendarLink()">نسخ الرابط</button>
+      <button class="btn btn-secondary btn-sm" style="color:var(--red)" onclick="resetCalendarLink()">إصدار رابط جديد</button>
+    </div>
+    <div class="form-group" style="margin-bottom:0">
+      <input readonly dir="ltr" style="font-size:12.5px;text-align:left" value="${escHtml(calLink)}"
+             onclick="this.select()">
+    </div>
+    <details style="margin-top:12px">
+      <summary class="color-gray text-sm" style="cursor:pointer">طريقة الإضافة</summary>
+      <div class="color-gray text-sm" style="margin-top:8px;line-height:1.9">
+        <b>الآيفون والآيباد:</b> اضغط «إضافة إلى التقويم» أعلاه، ثم «اشتراك». ومن
+        الإعدادات ← التقويم ← الحسابات ← جلب البيانات، اجعل التحديث كل ١٥ دقيقة.<br>
+        <b>الماك:</b> التقويم ← ملف ← اشتراك جديد في تقويم، والصق الرابط.<br>
+        <b>تقويم جوجل:</b> Other calendars ← From URL، والصق الرابط. وجوجل يحدّث
+        كل عدة ساعات، فإن أردت تحديثاً أسرع فاستخدم تقويم الجهاز.
+      </div>
+    </details>
+    <p class="color-gray text-sm" style="margin-top:10px">
+      هذا الرابط يخصّك وحدك ويُغني عن كلمة المرور، فلا تشاركه. وإن وصل إلى غيرك
+      فأصدر رابطاً جديداً، فيبطل القديم في الحال.
+    </p>`;
+}
+
+function copyCalendarLink() {
+  if (!calLink) return;
+  navigator.clipboard.writeText(calLink)
+    .then(() => alert('نُسخ الرابط.\nالصقه في برنامج التقويم تحت «اشتراك في تقويم».'))
+    .catch(() => alert('تعذّر النسخ — حدّد الرابط من الخانة وانسخه يدوياً'));
+}
+
+async function resetCalendarLink() {
+  if (!confirm('سيبطل الرابط الحالي فوراً، ويتوقف التقويم المشترك به عن التحديث '
+    + 'حتى تضيف الرابط الجديد.\n\nهل تريد المتابعة؟')) return;
+  const { error } = await sb.rpc('reset_calendar_token');
+  if (error) { alert('تعذّر إصدار رابط جديد: ' + (error.message || '')); return; }
+  await refreshCalendarCard();
+  alert('صدر رابط جديد. أضفه في تقويمك، واحذف الاشتراك القديم.');
+}
+
+// ═══════════════════════════════════
 //  الصورة الشخصية للحساب
 // ═══════════════════════════════════
 // تُحفَظ الصورة على سجل المستخدم/الموكل نفسه لتظهر في أي متصفح يدخل منه
@@ -2846,7 +2909,7 @@ function renderPage(page) {
     case 'letters': c.innerHTML = iconify(renderLetters()); break;
     case 'hiring': c.innerHTML = iconify(renderHiring()); break;
     case 'reports': c.innerHTML = iconify(renderReports()); break;
-    case 'settings': c.innerHTML = iconify(renderSettings()); refreshPushCard(); break;
+    case 'settings': c.innerHTML = iconify(renderSettings()); refreshPushCard(); refreshCalendarCard(); break;
     case 'client-portal': c.innerHTML = iconify(renderClientPortal()); break;
     case 'client-hearings': c.innerHTML = iconify(renderClientHearings()); break;
     case 'client-invoices': c.innerHTML = iconify(renderClientInvoices()); break;
@@ -5489,6 +5552,14 @@ function renderSettings() {
       تنبيه على شاشة جهازك بجلسات الغد وبالمهام التي تقترب من استحقاقها، ولو كانت البوابة مغلقة.
     </p>
     <div id="push-state"><span class="color-gray text-sm">جارٍ التحقق…</span></div>
+  </div>
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-title" style="margin-bottom:10px">📅 ربط التقويم</div>
+    <p class="color-gray text-sm" style="margin-bottom:12px">
+      اشترك مرة واحدة، فتنزل جلساتك ومهامّك في تقويم جهازك وتتحدّث وحدها — بلا تصدير في كل مرة.
+      ويصلك تنبيه قبل الجلسة بيوم وبساعتين، وقبل استحقاق المهمة بيوم.
+    </p>
+    <div id="cal-state"><span class="color-gray text-sm">جارٍ التحقق…</span></div>
   </div>
   <div class="card" style="margin-bottom:20px">
     <div class="section-header" style="margin-bottom:16px">
