@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
+<script>
+// روابط استعادة كلمة المرور قد تُعاد إلى الصفحة الرئيسية إن كان Site URL
+// في Supabase يشير إليها. تُمرَّر كما هي إلى البوابة بدل أن تضيع هنا.
+(function () {
+  var h = location.hash || '', q = location.search || '';
+  if (/type=recovery|access_token=|[?&](code|token_hash)=/.test(h + q)) {
+    location.replace('/app/' + q + h);
+  }
+})();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>مكتب المحامي أ.د عبدالله بن إبراهيم الزاحم للمحاماة والاستشارات القانونية</title>

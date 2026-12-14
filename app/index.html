@@ -2435,6 +2435,11 @@ async function sendResetLink() {
   alert('إن كان هذا البريد مسجَّلاً لدينا فسيصلك رابط لتعيين كلمة مرور جديدة.\nتحقق من صندوق الوارد ومن مجلد الرسائل غير المرغوبة.');
   closeResetRequest();
 }
+const RESET_EXPIRED_MSG = 'انتهت صلاحية رابط الاستعادة أو سبق استعماله.\n\n'
+  + 'اطلب رابطاً جديداً، وافتحه بضغطة واحدة في المتصفح نفسه.\n'
+  + '(بعض خدمات البريد تفتح الروابط تلقائياً لفحصها فتستهلكها قبلك — '
+  + 'إن تكرّر ذلك فانسخ الرابط والصقه في المتصفح بدل الضغط عليه.)';
+
 async function applyNewPassword() {
   const p1 = document.getElementById('reset-pass1').value;
   const p2 = document.getElementById('reset-pass2').value;
@@ -2442,6 +2447,14 @@ async function applyNewPassword() {
   if (p1 !== p2) { alert('كلمتا المرور غير متطابقتين'); return; }
   const btn = document.querySelector('#reset-set-box .btn-login');
   btn.disabled = true; btn.textContent = 'جارٍ الحفظ…';
+  // الجلسة تُفحص قبل الحفظ: بدونها يردّ النظام بخطأ إنجليزي غامض
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    btn.disabled = false; btn.textContent = 'حفظ كلمة المرور';
+    alert(RESET_EXPIRED_MSG);
+    showLoginBox('reset-request-box');
+    return;
+  }
   const { error } = await sb.auth.updateUser({ password: p1 });
   btn.disabled = false; btn.textContent = 'حفظ كلمة المرور';
   if (error) { alert('تعذّر حفظ كلمة المرور: ' + error.message); return; }
@@ -2454,15 +2467,47 @@ async function applyNewPassword() {
 // أو عرض شاشة تعيين كلمة المرور إن كان القادم من رابط استعادة
 (async function restoreSession() {
   try {
-    const hash = location.hash || '';
-    const isRecovery = hash.includes('type=recovery');
+    // الرابط يصل بثلاث صور حسب إعداد المشروع: رموز في الـ hash، أو code،
+    // أو token_hash في الاستعلام. ويصل بصورة رابعة: خطأ حين يكون مستهلَكاً.
+    const hash  = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    const query = new URLSearchParams(location.search || '');
+    const g = k => hash.get(k) || query.get(k);
+    const isRecovery = g('type') === 'recovery' || !!g('code') || !!g('token_hash');
+    const linkError  = g('error') || g('error_code');
+
     sb.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') showLoginBox('reset-set-box');
     });
+
+    if (linkError) {
+      alert(RESET_EXPIRED_MSG + '\n\nرسالة الخادم: ' + (g('error_description') || linkError));
+      history.replaceState(null, '', location.pathname);
+      showLoginBox('reset-request-box');
+      return;
+    }
+
+    // صورة PKCE: الرمز يُبادَل بجلسة، ولا يفعلها المتصفح وحده
+    if (g('code')) {
+      await sb.auth.exchangeCodeForSession(g('code')).catch(()=>{});
+    } else if (g('token_hash') && g('type')) {
+      await sb.auth.verifyOtp({ token_hash: g('token_hash'), type: g('type') }).catch(()=>{});
+    }
+
     const { data: { session } } = await sb.auth.getSession();
-    if (isRecovery) { showLoginBox('reset-set-box'); return; }
+
+    if (isRecovery) {
+      // شاشة كلمة المرور لا تُعرض بلا جلسة: وإلّا كتبها المستخدم ثم رُفضت
+      if (!session) {
+        alert(RESET_EXPIRED_MSG);
+        history.replaceState(null, '', location.pathname);
+        showLoginBox('reset-request-box');
+        return;
+      }
+      showLoginBox('reset-set-box');
+      return;
+    }
     if (session) await afterAuth();
-  } catch(e) {}
+  } catch(e) { console.error('[restoreSession]', e); }
 })();
 
 // ═══════════════════════════════════
