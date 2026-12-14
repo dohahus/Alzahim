@@ -1002,6 +1002,41 @@ tbody td { padding:13px 16px; font-size:14.9px; }
     </p>
   </div>
 
+  <!-- تعيين كلمة المرور برمز التحقق — لا يعتمد على رابط فيُستهلك -->
+  <div class="login-box" id="reset-code-box" style="display:none">
+    <div class="login-logo"><img src="../assets/logo-gold.png" alt="شعار الزاحم" /></div>
+    <div class="login-office">رمز التحقق</div>
+    <div class="login-rule"></div>
+    <div class="login-sub" id="reset-code-sub">وصلك رمز من ستة أرقام في بريدك</div>
+    <div class="form-group">
+      <label>رمز التحقق</label>
+      <input id="reset-code" inputmode="numeric" autocomplete="one-time-code"
+             maxlength="10" dir="ltr" style="text-align:center;letter-spacing:6px;font-size:21px"
+             placeholder="------" />
+    </div>
+    <div class="form-group">
+      <label>كلمة المرور الجديدة</label>
+      <div class="pass-wrap">
+        <input type="password" id="reset-code-pass1" placeholder="٦ أحرف على الأقل" autocomplete="new-password" />
+        <button type="button" class="pass-eye" onclick="togglePass('reset-code-pass1', this)"
+          aria-label="إظهار كلمة المرور" title="إظهار كلمة المرور">👁</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>تأكيد كلمة المرور</label>
+      <div class="pass-wrap">
+        <input type="password" id="reset-code-pass2" placeholder="أعد كتابتها" autocomplete="new-password" />
+        <button type="button" class="pass-eye" onclick="togglePass('reset-code-pass2', this)"
+          aria-label="إظهار كلمة المرور" title="إظهار كلمة المرور">👁</button>
+      </div>
+    </div>
+    <button class="btn-login" onclick="applyCodeReset()">تأكيد وحفظ</button>
+    <button class="login-link" onclick="openResetRequest()">إرسال رمز جديد</button>
+    <p class="login-note">
+      الرمز لمرة واحدة وينتهي بعد مدة قصيرة. وإن لم يصل فتحقّق من مجلد الرسائل غير المرغوبة.
+    </p>
+  </div>
+
   <!-- تعيين كلمة مرور جديدة بعد فتح رابط الاستعادة -->
   <div class="login-box" id="reset-set-box" style="display:none">
     <div class="login-logo"><img src="../assets/logo-gold.png" alt="شعار الزاحم" /></div>
@@ -2414,7 +2449,7 @@ document.addEventListener('keydown', e => {
 //  الاصطناعي (اسم مستخدم فقط) فيعيد المدير ضبط رمزها من الإعدادات.
 // ═══════════════════════════════════
 function showLoginBox(which) {
-  ['login-box-main','reset-request-box','reset-set-box'].forEach(id => {
+  ['login-box-main','reset-request-box','reset-code-box','reset-set-box'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = (id === which) ? 'block' : 'none';
   });
@@ -2431,9 +2466,58 @@ async function sendResetLink() {
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
   btn.disabled = false; btn.textContent = 'إرسال رابط الاستعادة';
   if (error) { alert('تعذّر الإرسال: ' + error.message); return; }
-  // لا يُكشف ما إن كان البريد مسجَّلاً أم لا
-  alert('إن كان هذا البريد مسجَّلاً لدينا فسيصلك رابط لتعيين كلمة مرور جديدة.\nتحقق من صندوق الوارد ومن مجلد الرسائل غير المرغوبة.');
-  closeResetRequest();
+  // الرسالة تحمل رمزاً ورابطاً معاً. ويُعتمد الرمز لأن خدمات البريد تفتح
+  // الروابط تلقائياً لفحصها فتستهلكها قبل صاحبها، والرمز لا يُستهلك بالفحص.
+  resetEmail = email;
+  document.getElementById('reset-code').value = '';
+  document.getElementById('reset-code-pass1').value = '';
+  document.getElementById('reset-code-pass2').value = '';
+  document.getElementById('reset-code-sub').textContent =
+    'أُرسل رمز من ستة أرقام إلى ' + email;
+  showLoginBox('reset-code-box');
+  document.getElementById('reset-code').focus();
+}
+
+// بريد آخر طلب استعادة، يُحتاج عند التحقق من الرمز
+let resetEmail = '';
+
+// الأرقام العربية تُقبل كما تُكتب، والخادم لا يفهم إلا اللاتينية
+function latinDigits(s) {
+  return String(s || '')
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+// التحقق بالرمز ثم حفظ كلمة المرور في خطوة واحدة
+async function applyCodeReset() {
+  const code = latinDigits(document.getElementById('reset-code').value).replace(/\D/g, '');
+  const p1 = document.getElementById('reset-code-pass1').value;
+  const p2 = document.getElementById('reset-code-pass2').value;
+  if (code.length < 6) { alert('أدخل رمز التحقق المكوَّن من ستة أرقام'); return; }
+  if (p1.length < 6) { alert('كلمة المرور يجب أن تكون ٦ أحرف على الأقل'); return; }
+  if (p1 !== p2) { alert('كلمتا المرور غير متطابقتين'); return; }
+  const btn = document.querySelector('#reset-code-box .btn-login');
+  btn.disabled = true; btn.textContent = 'جارٍ التحقق…';
+  try {
+    const { error: vErr } = await sb.auth.verifyOtp({
+      email: resetEmail, token: code, type: 'recovery',
+    });
+    if (vErr) {
+      throw new Error(/expired|invalid/i.test(vErr.message || '')
+        ? 'الرمز غير صحيح أو انتهت مدته — اطلب رمزاً جديداً'
+        : vErr.message);
+    }
+    btn.textContent = 'جارٍ الحفظ…';
+    const { error: uErr } = await sb.auth.updateUser({ password: p1 });
+    if (uErr) throw new Error(uErr.message);
+    alert('تم تحديث كلمة المرور بنجاح');
+    history.replaceState(null, '', location.pathname);
+    await afterAuth();
+  } catch (e) {
+    alert('تعذّر حفظ كلمة المرور: ' + (e.message || e));
+  } finally {
+    btn.disabled = false; btn.textContent = 'تأكيد وحفظ';
+  }
 }
 const RESET_EXPIRED_MSG = 'انتهت صلاحية رابط الاستعادة أو سبق استعماله.\n\n'
   + 'اطلب رابطاً جديداً، وافتحه بضغطة واحدة في المتصفح نفسه.\n'
